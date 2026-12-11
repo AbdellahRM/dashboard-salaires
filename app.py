@@ -7,9 +7,13 @@ st.set_page_config(page_title="Emploi et salaires en data", page_icon="📊", la
 px.defaults.template = "plotly_white"
 
 PROBLEMATIQUE = "Qu'est-ce qui explique le plus les écarts de salaire en data : le métier, l'expérience, le pays ou le télétravail ?"
-EXP_ORDER = ["Junior", "Intermédiaire", "Senior", "Direction"]
+EXP_ORDER = ["Junior", "Intermédiaire", "Senior", "Directeur"]
 REMOTE_ORDER = ["Présentiel", "Hybride", "Télétravail"]
-EXP_COLORS = {"Junior": "#85c1e9", "Intermédiaire": "#2e86c1", "Senior": "#1f4e79", "Direction": "#f39c12"}
+GREY = "#9aa5b1"
+HI = "#f39c12"
+BLUE = "#2e86c1"
+SIZE_ORDER = ["Petite", "Moyenne", "Grande"]
+SIZE_TXT = {"Petite": "petites entreprises", "Moyenne": "entreprises moyennes", "Grande": "grandes entreprises"}
 MIN_N_COUNTRY = 200
 MIN_N_GROUP = 50
 MIN_N_CELL = 30
@@ -55,6 +59,16 @@ def k(x):
 
 def pct(a, b):
     return (a / b - 1) * 100 if (b and pd.notna(a) and pd.notna(b)) else float("nan")
+
+
+def pc(x):
+    return f"{x:.1f}".replace(".", ",") + " %"
+
+
+def hl(fig, values):
+    """Barre la plus haute en orange, les autres en gris."""
+    m = max(values)
+    fig.update_traces(marker_color=[HI if v == m else GREY for v in values], selector=dict(type="bar"))
 
 
 def more_less(p):
@@ -137,7 +151,7 @@ def accueil():
         st.markdown("### 🎯 Objectif")
         st.markdown(
             "- Savoir **ce qui fait le plus varier un salaire** dans les métiers de la data\n"
-            "- Comparer 4 choses : **l'expérience, le métier, le pays et le télétravail**\n"
+            "- Comparer : **l'expérience, le métier, le pays, le télétravail et la taille de l'entreprise**\n"
             "- Donner des repères en chiffres pour **choisir sa voie**\n"
             "- Proposer un tableau de bord avec **des filtres** pour tout explorer"
         )
@@ -156,8 +170,9 @@ def accueil():
     s3.metric("Pays", df["pays_entreprise"].nunique(), border=True)
     s4.metric("Intitulés de poste", df["titre_poste"].nunique(), border=True)
     st.markdown(
-        "Chaque ligne est **un salaire annuel brut** avec le niveau d'expérience, le métier, le pays de l'entreprise, "
-        "le mode de travail (présentiel, hybride, télétravail) et la taille de l'entreprise. Tout est en dollars.  \n"
+        "Chaque ligne est **un salaire annuel brut** (en dollars) avec le niveau, le métier, le pays de l'entreprise, "
+        "le mode de travail et la taille de l'entreprise.  \n"
+        "**Niveaux :** Junior (débutant) · Intermédiaire · Senior (expérimenté) · Directeur (poste de direction).  \n"
         "**Salaire typique** = le salaire du milieu : la moitié des gens gagne moins, l'autre moitié gagne plus (c'est la médiane)."
     )
 
@@ -166,63 +181,72 @@ def accueil():
         st.markdown("### 🧭 Comment lire le dashboard")
         st.markdown(
             "- **Expérience et évolution** : combien on gagne selon le niveau et les années\n"
-            "- **Métier et télétravail** : quels métiers paient le plus, et le télétravail change-t-il le salaire ?\n"
+            "- **Métier, télétravail, entreprise** : quels métiers paient le plus, et est-ce que le télétravail ou la taille de l'entreprise changent le salaire ?\n"
             "- **Pays et verdict** : l'effet du pays, puis le classement final\n\n"
-            "Les **filtres à gauche** marchent sur toutes les pages. Les titres des graphiques changent avec les filtres."
+            "Les **filtres à gauche** marchent sur toutes les pages. Les titres des graphiques changent avec les filtres. "
+            "Dans chaque graphique, la **barre orange** est la plus haute."
         )
     with c4.container(border=True):
         st.markdown("### ⚠️ À savoir")
         st.markdown(
-            "- Environ **9 salaires sur 10 viennent des États-Unis**, et il n'y a pas le Maroc\n"
+            "- **9 salaires sur 10 viennent des États-Unis**, et il n'y a pas le Maroc\n"
+            "- Il y a très peu de petites entreprises (217 salaires), de salaires en hybride (329) et avant 2022\n"
             "- Ces chiffres montrent des **liens**, pas des causes\n"
-            "- Pas de numéro unique par personne : on a gardé toutes les lignes\n"
-            "- Salaires bruts, convertis avec les taux de 2025"
+            "- Salaires bruts, convertis avec les taux de 2025\n"
+            "- « Autre » (Associate, Consultant…) n'est pas dans les classements de métiers : le métier n'est pas clair"
         )
-    footer()
+    st.caption("Source : aijobs.net via Kaggle (2020-2025).")
 
 
 # ---------------------------------------------------------------- PAGE 2
 def page_experience():
     st.title("📈 Expérience et évolution des salaires")
     exp_med = f.groupby("experience")["salaire_usd"].median().reindex(EXP_ORDER).dropna()
-    jr, sr = exp_med.get("Junior"), exp_med.get("Senior")
-    gap = pct(sr, jr)
 
     k1, k2, k3 = st.columns(3)
-    k1.metric("Salaire typique", k(f["salaire_usd"].median()), border=True)
-    k2.metric("Salaires analysés", f"{len(f):,}", border=True)
-    k3.metric("Senior par rapport à Junior", f"{gap:+.0f}%" if pd.notna(gap) else "n/a", border=True)
+    k1.metric("Salaire typique (tous niveaux)", k(f["salaire_usd"].median()), border=True)
+    k2.metric("Salaire typique d'un Junior", k(exp_med.get("Junior")), border=True)
+    k3.metric("Salaire typique d'un Senior", k(exp_med.get("Senior")), border=True)
 
     a, b = st.columns(2)
     with a:
-        if pd.notna(gap):
-            msg(f"Un Senior gagne {more_less(gap)} qu'un Junior ({k(sr)} contre {k(jr)})")
+        if len(exp_med) >= 2:
+            lo, hi = exp_med.idxmin(), exp_med.idxmax()
+            msg(f"Le niveau {hi} est le mieux payé ({k(exp_med[hi])}), le niveau {lo} le moins bien payé ({k(exp_med[lo])})")
         else:
             msg("Salaire typique selon le niveau")
         d = exp_med.reset_index()
         d.columns = ["experience", "median"]
-        fig = px.bar(d, x="experience", y="median", color="experience", color_discrete_map=EXP_COLORS,
-                     text=d["median"].map(k), labels={"experience": "", "median": "Salaire typique (USD)"})
-        fig.update_layout(showlegend=False)
+        fig = px.bar(d, x="experience", y="median", text=d["median"].map(k),
+                     labels={"experience": "", "median": "Salaire typique (USD)"})
+        hl(fig, d["median"].tolist())
         fig.update_traces(textposition="outside", cliponaxis=False)
         show(fig)
 
     with b:
-        yr = f.groupby("annee")["salaire_usd"].median().reset_index()
-        if len(yr) >= 2:
-            y0, y1 = yr["annee"].min(), yr["annee"].max()
-            v0, v1 = yr.loc[yr["annee"] == y0, "salaire_usd"].iloc[0], yr.loc[yr["annee"] == y1, "salaire_usd"].iloc[0]
-            msg(f"Le salaire typique passe de {k(v0)} en {y0} à {k(v1)} en {y1} ({pct(v1, v0):+.0f}%)")
+        yr = f.groupby("annee")["salaire_usd"].median().reset_index().sort_values("annee")
+        chg = yr.set_index("annee")["salaire_usd"].pct_change().dropna()
+        seg = None
+        if len(chg) >= 1 and chg.max() > 0:
+            yb = chg.idxmax()
+            ya = yr["annee"][yr["annee"] < yb].max()
+            v0 = yr.loc[yr["annee"] == ya, "salaire_usd"].iloc[0]
+            v1 = yr.loc[yr["annee"] == yb, "salaire_usd"].iloc[0]
+            seg = (ya, yb, v0, v1)
+            msg(f"Gros bond du salaire typique entre {ya} et {yb} : de {k(v0)} à {k(v1)} (+{chg.max() * 100:.0f}%)")
+        elif len(yr) >= 2:
+            msg(f"Le salaire typique ne monte pas : {k(yr['salaire_usd'].iloc[0])} en {yr['annee'].iloc[0]}, {k(yr['salaire_usd'].iloc[-1])} en {yr['annee'].iloc[-1]}")
         else:
             msg("Salaire typique par année (une seule année choisie)")
         fig = px.line(yr, x="annee", y="salaire_usd", markers=True, text=yr["salaire_usd"].map(k),
                       labels={"annee": "", "salaire_usd": "Salaire typique (USD)"})
-        fig.update_traces(textposition="top center", line_color="#2e86c1")
+        fig.update_traces(textposition="top center", line_color=GREY, marker_color=GREY)
+        if seg:
+            fig.add_scatter(x=[seg[0], seg[1]], y=[seg[2], seg[3]], mode="lines+markers",
+                            line=dict(color=HI, width=5), marker=dict(color=HI, size=10), showlegend=False)
         fig.update_xaxes(dtick=1)
         fig.update_yaxes(rangemode="tozero")
         show(fig)
-        if years[0] <= 2021:
-            st.caption("Avant 2022, il y a moins de 300 salaires par an : à lire avec prudence.")
 
     levels = list(exp_med.index)
     steps = pd.DataFrame(
@@ -230,20 +254,20 @@ def page_experience():
     )
     if not steps.empty:
         top = steps.loc[steps["gain"].idxmax()]
-        msg(f"Le plus gros saut de salaire : {top['etape']} (+{k(top['gain'])})")
+        msg(f"Le plus gros saut de salaire se fait de {top['etape'].replace(' → ', ' à ')} (+{k(top['gain'])})")
         fig = px.bar(steps, x="etape", y="gain", text=steps["gain"].map(lambda v: f"+{k(v)}"),
-                     labels={"etape": "", "gain": "Gain de salaire (USD)"}, color_discrete_sequence=["#2e86c1"])
+                     labels={"etape": "", "gain": "Gain de salaire (USD)"})
+        hl(fig, steps["gain"].tolist())
         fig.update_traces(textposition="outside", cliponaxis=False)
         show(fig, 280)
     else:
         msg("Gain de salaire à chaque niveau")
         st.info("Il faut au moins 2 niveaux d'expérience pour voir les gains.")
-    footer()
 
 
 # ---------------------------------------------------------------- PAGE 3
 def page_metier():
-    st.title("💼 Métier et télétravail")
+    st.title("💼 Métier, télétravail et entreprise")
     fam = f.groupby("famille_metier")["salaire_usd"].agg(median="median", n="count").reset_index()
     fam = fam[(fam["n"] >= MIN_N_GROUP) & (fam["famille_metier"] != "Autre")].sort_values("median")
     remote_share = (f["teletravail"] == "Télétravail").mean() * 100
@@ -256,52 +280,58 @@ def page_metier():
     else:
         k1.metric("Métier le mieux payé", "n/a", border=True)
         k2.metric("Métier le moins bien payé", "n/a", border=True)
-    k3.metric("Salaires en télétravail complet", f"{remote_share:.0f}%", border=True)
+    k3.metric("Travaillent 100 % à distance", f"{remote_share:.0f}%", border=True)
 
     a, b = st.columns(2)
     with a:
         if len(fam) >= 2:
-            msg(f"{top['famille_metier']} paie le plus ({k(top['median'])}), {bot['famille_metier']} paie le moins ({k(bot['median'])})")
+            msg(f"{top['famille_metier']} est le métier le mieux payé ({k(top['median'])}), {bot['famille_metier']} le moins bien payé ({k(bot['median'])})")
         else:
             msg("Salaire typique par métier")
         fig = px.bar(fam, x="median", y="famille_metier", orientation="h", hover_data={"n": True},
-                     text=fam["median"].map(k), labels={"median": "Salaire typique (USD)", "famille_metier": ""},
-                     color_discrete_sequence=["#2e86c1"])
+                     text=fam["median"].map(k), labels={"median": "Salaire typique (USD)", "famille_metier": ""})
+        hl(fig, fam["median"].tolist())
         fig.update_traces(textposition="outside", cliponaxis=False)
         show(fig)
 
     with b:
-        share = f[f["famille_metier"] != "Autre"]["famille_metier"].value_counts(normalize=True).mul(100).reset_index()
-        share.columns = ["famille_metier", "part"]
-        share = share.sort_values("part")
-        if not share.empty:
-            t = share.iloc[-1]
-            msg(f"{t['famille_metier']} est le métier le plus courant ({t['part']:.0f} % des salaires)")
-            fig = px.bar(share, x="part", y="famille_metier", orientation="h", text=share["part"].map(lambda v: f"{v:.0f} %"),
-                         labels={"part": "Part des salaires (%)", "famille_metier": ""}, color_discrete_sequence=["#85c1e9"])
-            fig.update_traces(textposition="outside", cliponaxis=False)
-            show(fig)
+        sz = f.groupby("taille_entreprise")["salaire_usd"].agg(median="median", n="count").reset_index()
+        sz = sz[sz["n"] >= MIN_N_GROUP]
+        sz["taille_entreprise"] = pd.Categorical(sz["taille_entreprise"], SIZE_ORDER, ordered=True)
+        sz = sz.sort_values("taille_entreprise")
+        if len(sz) >= 2:
+            hi, lo = sz.loc[sz["median"].idxmax()], sz.loc[sz["median"].idxmin()]
+            msg(f"Les {SIZE_TXT[hi['taille_entreprise']]} paient le plus ({k(hi['median'])}), les {SIZE_TXT[lo['taille_entreprise']]} le moins ({k(lo['median'])})")
         else:
-            msg("Métiers les plus courants")
-            st.info("Pas assez de données avec ces filtres.")
+            msg("Salaire typique selon la taille de l'entreprise")
+        sz_lab = sz["taille_entreprise"].astype(str).map({"Petite": "Petite (1-50)", "Moyenne": "Moyenne (51-500)", "Grande": "Grande (501+)"})
+        fig = px.bar(sz, x=sz_lab, y="median", hover_data={"n": True}, text=sz["median"].map(k),
+                     labels={"x": "", "median": "Salaire typique (USD)"})
+        hl(fig, sz["median"].tolist())
+        fig.update_traces(textposition="outside", cliponaxis=False)
+        show(fig)
 
     rm = f.groupby("teletravail")["salaire_usd"].agg(median="median", n="count").reset_index()
+    rm = rm[rm["n"] >= MIN_N_GROUP]
     med_map = rm.set_index("teletravail")["median"]
+    similar = False
     if "Télétravail" in med_map and "Présentiel" in med_map:
         p = pct(med_map["Télétravail"], med_map["Présentiel"])
-        if abs(p) < 5:
+        similar = abs(p) < 5
+        if similar:
             msg(f"Le télétravail ne change presque pas le salaire ({p:+.0f}% par rapport au présentiel)")
         else:
             msg(f"Le télétravail paie {more_less(p)} que le présentiel")
     else:
         msg("Salaire typique selon le mode de travail")
     fig = px.bar(rm, x="teletravail", y="median", hover_data={"n": True}, text=rm["median"].map(k),
-                 category_orders={"teletravail": REMOTE_ORDER},
-                 labels={"teletravail": "", "median": "Salaire typique (USD)"}, color_discrete_sequence=["#1f4e79"])
+                 category_orders={"teletravail": REMOTE_ORDER}, labels={"teletravail": "", "median": "Salaire typique (USD)"})
+    if similar:
+        fig.update_traces(marker_color=BLUE)
+    else:
+        hl(fig, rm["median"].tolist())
     fig.update_traces(textposition="outside", cliponaxis=False)
     show(fig, 280)
-    st.caption("« Autre » (Associate, Consultant…) n'est pas dans les classements : le métier n'est pas clair. Hybride : très peu de salaires.")
-    footer()
 
 
 # ---------------------------------------------------------------- PAGE 4
@@ -312,53 +342,64 @@ def page_geo():
 
     us_med = f.loc[f["is_us"], "salaire_usd"].median()
     non_us = f.loc[~f["is_us"], "salaire_usd"].median()
-    gap_us = pct(us_med, non_us)
 
     levers = {"Expérience": "experience", "Métier": "famille_metier", "Pays": "pays_entreprise", "Télétravail": "teletravail"}
     ver = pd.DataFrame({"Facteur": list(levers), "Poids": [eta_squared(f, c) * 100 for c in levers.values()]})
     ver = ver.sort_values("Poids", ascending=False)
+    best, worst = ver.iloc[0], ver.iloc[-1]
 
     k1, k2, k3 = st.columns(3)
-    k1.metric("États-Unis par rapport au reste du monde", f"{gap_us:+.0f}%" if pd.notna(gap_us) else "n/a", border=True)
-    k2.metric("Salaires venant des États-Unis", f"{f['is_us'].mean() * 100:.0f}%", border=True)
-    k3.metric("Ce qui compte le plus", ver.iloc[0]["Facteur"], f"{ver.iloc[0]['Poids']:.1f} %", delta_color="off", delta_arrow="off", border=True)
+    k1.metric("Salaire typique aux États-Unis", k(us_med), border=True)
+    k2.metric("Salaire typique dans le reste du monde", k(non_us), border=True)
+    k3.metric("Ce qui explique le plus les salaires", best["Facteur"], f"explique {pc(best['Poids'])} des écarts",
+              delta_color="off", delta_arrow="off", border=True)
 
-    a, b = st.columns([3, 2])
+    a, b = st.columns(2)
     with a:
         if len(cty) >= 1:
             t = cty.iloc[-1]
-            msg(f"Salaire typique le plus élevé : {t['pays_entreprise']} ({k(t['median'])}), parmi les pays avec au moins {MIN_N_COUNTRY} salaires")
-            fig = px.choropleth(cty, locations="iso3", color="median", hover_name="pays_entreprise",
-                                hover_data={"n": True, "iso3": False}, color_continuous_scale="Blues",
-                                labels={"median": "Salaire typique (USD)", "n": "Nombre de salaires"})
-            fig.update_geos(showframe=False, projection_type="natural earth")
+            msg(f"Salaires les plus élevés : {t['pays_entreprise']} ({k(t['median'])})")
+            top10 = cty.tail(10)
+            fig = px.bar(top10, x="median", y="pays_entreprise", orientation="h", hover_data={"n": True, "iso3": False},
+                         text=top10["median"].map(k), labels={"median": "Salaire typique (USD)", "pays_entreprise": ""})
+            hl(fig, top10["median"].tolist())
+            fig.update_traces(textposition="outside", cliponaxis=False)
             show(fig)
         else:
             msg("Salaire typique par pays")
             st.info(f"Aucun pays avec au moins {MIN_N_COUNTRY} salaires avec ces filtres.")
     with b:
-        if len(cty) >= 2:
-            hi, lo = cty.iloc[-1], cty.iloc[0]
-            msg(f"Le salaire typique est {hi['median'] / lo['median']:.1f} fois plus élevé : {hi['pays_entreprise']} contre {lo['pays_entreprise']}".replace(".", ",", 1))
-            fig = px.bar(cty.tail(10), x="median", y="pays_entreprise", orientation="h", hover_data={"n": True, "iso3": False},
-                         text=cty.tail(10)["median"].map(k), labels={"median": "Salaire typique (USD)", "pays_entreprise": ""},
-                         color_discrete_sequence=["#2e86c1"])
-            fig.update_traces(textposition="outside", cliponaxis=False)
-            show(fig)
-        else:
-            msg("Classement des pays")
-            st.info("Pas assez de pays pour comparer.")
+        cnt = f["pays_entreprise"].value_counts()
+        top5 = cnt.head(5)
+        rest = cnt.iloc[5:].sum()
+        share = top5.to_frame("n")
+        if rest > 0:
+            share.loc["Autres pays"] = rest
+        share["part"] = share["n"] / share["n"].sum() * 100
+        share = share.sort_values("part")
+        lead = top5.index[0]
+        msg(f"{share['part'].max():.0f} % des salaires de la base viennent d'un seul pays : {lead}" if lead != "Autres pays" else "Où viennent les salaires de la base")
+        fig = px.bar(share.reset_index(), x="part", y="pays_entreprise", orientation="h",
+                     text=share["part"].map(lambda v: f"{v:.0f} %"), labels={"part": "Part des salaires (%)", "pays_entreprise": ""})
+        hl(fig, share["part"].tolist())
+        fig.update_traces(textposition="outside", cliponaxis=False)
+        show(fig)
 
-    best, worst = ver.iloc[0], ver.iloc[-1]
-    msg(f"{best['Facteur']} pèse le plus sur le salaire ({best['Poids']:.1f} %), {worst['Facteur']} le moins ({worst['Poids']:.1f} %)")
-    fig = px.bar(ver, x="Poids", y="Facteur", orientation="h", text=ver["Poids"].map(lambda v: f"{v:.1f} %"),
-                 labels={"Poids": "Poids sur le salaire (%)", "Facteur": ""}, color_discrete_sequence=["#1f4e79"])
+    worst_txt = "presque rien" if worst["Poids"] < 1 else pc(worst["Poids"])
+    msg(f"{best['Facteur']} explique le plus les écarts de salaire ({pc(best['Poids'])}), {worst['Facteur']} le moins ({worst_txt})")
+    fig = px.bar(ver, x="Poids", y="Facteur", orientation="h", text=ver["Poids"].map(pc),
+                 labels={"Poids": "Part des écarts de salaire expliquée (%)", "Facteur": ""})
+    hl(fig, ver["Poids"].tolist())
     fig.update_layout(yaxis={"categoryorder": "total ascending"})
     fig.update_traces(textposition="outside", cliponaxis=False)
     show(fig, 260)
-    st.caption("Plus la barre est longue, plus ce facteur explique les écarts de salaire. Ce sont des liens, pas des causes. "
-               "Environ 9 salaires sur 10 viennent des États-Unis, et il n'y a pas le Maroc.")
-    footer()
+    with st.expander("ℹ️ Comment ce classement est calculé ?"):
+        st.markdown(
+            "Pour chaque facteur, on regarde **à quel point il explique les différences de salaire** entre les gens.  \n"
+            f"Exemple : si on connaît seulement « {best['Facteur']} », on explique environ **{pc(best['Poids'])}** des différences de salaire.  \n"
+            "Plus le pourcentage est grand, plus le facteur compte. Les facteurs se mélangent un peu, donc les pourcentages ne s'additionnent pas.  \n"
+            "*(Nom technique : part de variance expliquée, ou eta².)*"
+        )
 
 
 # ---------------------------------------------------------------- navigation
@@ -369,7 +410,7 @@ if f.empty:
 pages = [
     st.Page(accueil, title="Accueil", icon="🏠", default=True),
     st.Page(page_experience, title="Expérience et évolution", icon="📈", url_path="experience"),
-    st.Page(page_metier, title="Métier et télétravail", icon="💼", url_path="metier"),
+    st.Page(page_metier, title="Métier, télétravail, entreprise", icon="💼", url_path="metier"),
     st.Page(page_geo, title="Pays et verdict", icon="🌍", url_path="geo"),
 ]
 pg = st.navigation(pages)
