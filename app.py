@@ -9,9 +9,9 @@ px.defaults.template = "plotly_white"
 PROBLEMATIQUE = "Qu'est-ce qui explique le plus les écarts de salaire en data : le métier, l'expérience, le pays ou le télétravail ?"
 EXP_ORDER = ["Junior", "Intermédiaire", "Senior", "Directeur"]
 REMOTE_ORDER = ["Présentiel", "Hybride", "Télétravail"]
-GREY = "#9aa5b1"
-HI = "#f39c12"
-BLUE = "#2e86c1"
+# palette : un seul accent (teal) + gris ardoise, le même que le thème Streamlit (.streamlit/config.toml)
+GREY = "#64748B"
+HI = "#14B8A6"
 SIZE_ORDER = ["Petite", "Moyenne", "Grande"]
 SIZE_TXT = {"Petite": "petites entreprises", "Moyenne": "entreprises moyennes", "Grande": "grandes entreprises"}
 MIN_N_COUNTRY = 200
@@ -130,6 +130,7 @@ def msg(base):
 
 def show(fig, height=H):
     fig.update_layout(height=height, margin=dict(t=10, b=10, l=10, r=10))
+    # theme="streamlit" (défaut) : les couleurs du texte et de la grille suivent le thème clair/sombre de la page
     st.plotly_chart(fig, width="stretch")
 
 
@@ -324,14 +325,20 @@ def page_metier():
             msg(f"Le télétravail paie {more_less(p)} que le présentiel")
     else:
         msg("Salaire typique selon le mode de travail")
-    fig = px.bar(rm, x="teletravail", y="median", hover_data={"n": True}, text=rm["median"].map(k),
-                 category_orders={"teletravail": REMOTE_ORDER}, labels={"teletravail": "", "median": "Salaire typique (USD)"})
+    rm["label"] = rm["teletravail"] + " (" + rm["n"].map(lambda v: f"{v:,}".replace(",", " ")) + " salaires)"
+    order = [f"{r} ({n:,} salaires)".replace(",", " ") for r in REMOTE_ORDER for n in rm.loc[rm["teletravail"] == r, "n"]]
+    fig = px.bar(rm, x="label", y="median", text=rm["median"].map(k),
+                 category_orders={"label": order}, labels={"label": "", "median": "Salaire typique (USD)"})
+    # même règle de couleur partout : gris = normal, orange = le plus haut ; rien en orange si les écarts sont faibles
     if similar:
-        fig.update_traces(marker_color=BLUE)
+        fig.update_traces(marker_color=GREY)
     else:
         hl(fig, rm["median"].tolist())
     fig.update_traces(textposition="outside", cliponaxis=False)
     show(fig, 280)
+    small = rm[rm["n"] < 1000]
+    if not small.empty:
+        st.caption("⚠️ Peu de salaires pour : " + ", ".join(f"{r.teletravail} ({r.n})" for r in small.itertuples()) + " — à lire avec prudence.")
 
 
 # ---------------------------------------------------------------- PAGE 4
@@ -364,26 +371,39 @@ def page_geo():
                          text=top10["median"].map(k), labels={"median": "Salaire typique (USD)", "pays_entreprise": ""})
             hl(fig, top10["median"].tolist())
             fig.update_traces(textposition="outside", cliponaxis=False)
+            fig.update_xaxes(range=[0, top10["median"].max() * 1.18])
             show(fig)
         else:
             msg("Salaire typique par pays")
             st.info(f"Aucun pays avec au moins {MIN_N_COUNTRY} salaires avec ces filtres.")
     with b:
-        cnt = f["pays_entreprise"].value_counts()
-        top5 = cnt.head(5)
-        rest = cnt.iloc[5:].sum()
-        share = top5.to_frame("n")
-        if rest > 0:
-            share.loc["Autres pays"] = rest
-        share["part"] = share["n"] / share["n"].sum() * 100
-        share = share.sort_values("part")
-        lead = top5.index[0]
-        msg(f"{share['part'].max():.0f} % des salaires de la base viennent d'un seul pays : {lead}" if lead != "Autres pays" else "Où viennent les salaires de la base")
-        fig = px.bar(share.reset_index(), x="part", y="pays_entreprise", orientation="h",
-                     text=share["part"].map(lambda v: f"{v:.0f} %"), labels={"part": "Part des salaires (%)", "pays_entreprise": ""})
-        hl(fig, share["part"].tolist())
-        fig.update_traces(textposition="outside", cliponaxis=False)
-        show(fig)
+        ex = f.groupby(["experience", "is_us"])["salaire_usd"].agg(median="median", n="count").reset_index()
+        ex = ex[ex["n"] >= MIN_N_CELL]
+        ok = [e for e in EXP_ORDER if set(ex.loc[ex["experience"] == e, "is_us"]) == {True, False}]
+        ex = ex[ex["experience"].isin(ok)].copy()
+        if ok:
+            ex["groupe"] = ex["is_us"].map({True: "États-Unis", False: "Reste du monde"})
+            piv = ex.pivot(index="experience", columns="is_us", values="median").reindex(ok)
+            gap = (piv[True] / piv[False] - 1) * 100
+            if gap.min() > 0 and len(ok) > 1:
+                msg(f"Les États-Unis paient plus à chaque niveau d'expérience (de +{gap.min():.0f}% à +{gap.max():.0f}%)")
+            elif gap.min() > 0:
+                msg(f"Les États-Unis paient {gap.iloc[0]:.0f}% de plus que le reste du monde")
+            else:
+                msg("Salaire typique : États-Unis et reste du monde, selon le niveau")
+            fig = px.bar(ex, x="experience", y="median", color="groupe", barmode="group",
+                         color_discrete_map={"États-Unis": HI, "Reste du monde": GREY},
+                         category_orders={"experience": EXP_ORDER, "groupe": ["États-Unis", "Reste du monde"]},
+                         text=ex["median"].map(k), hover_data={"n": True},
+                         labels={"experience": "", "median": "Salaire typique (USD)", "groupe": ""})
+            fig.update_traces(textposition="outside", cliponaxis=False)
+            fig.update_yaxes(range=[0, ex["median"].max() * 1.15])
+            fig.update_layout(legend=dict(orientation="v", x=0.01, y=0.99, xanchor="left", yanchor="top", bgcolor="rgba(0,0,0,0)"))
+            show(fig)
+            st.caption(f"Les États-Unis représentent {f['is_us'].mean() * 100:.0f} % des salaires de la base : le reste du monde est peu représenté.")
+        else:
+            msg("États-Unis et reste du monde, selon le niveau")
+            st.info("Il faut des salaires américains et non américains avec ces filtres pour comparer.")
 
     worst_txt = "presque rien" if worst["Poids"] < 1 else pc(worst["Poids"])
     msg(f"{best['Facteur']} explique le plus les écarts de salaire ({pc(best['Poids'])}), {worst['Facteur']} le moins ({worst_txt})")
