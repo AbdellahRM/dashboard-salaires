@@ -138,6 +138,12 @@ def footer():
     st.caption("Source : aijobs.net via Kaggle (2020-2025) · salaires annuels bruts en dollars · salaire typique = médiane (le salaire du milieu).")
 
 
+def cible(who, why):
+    """Encadré « Population cible » affiché en haut de chaque page."""
+    with st.container(border=True):
+        st.markdown(f"👥 **Population cible :** {who}  \n🎯 **Ce qu'elle cherche ici :** {why}")
+
+
 # ---------------------------------------------------------------- PAGE 1
 def accueil():
     st.title("📊 Emploi et salaires en data")
@@ -202,6 +208,8 @@ def accueil():
 # ---------------------------------------------------------------- PAGE 2
 def page_experience():
     st.title("📈 Expérience et évolution des salaires")
+    cible("étudiants, jeunes diplômés et personnes qui débutent dans la data.",
+          "savoir combien gagner au début, de combien le salaire monte avec l'expérience, et à quel niveau le saut est le plus grand.")
     exp_med = f.groupby("experience")["salaire_usd"].median().reindex(EXP_ORDER).dropna()
 
     k1, k2, k3 = st.columns(3)
@@ -269,6 +277,8 @@ def page_experience():
 # ---------------------------------------------------------------- PAGE 3
 def page_metier():
     st.title("💼 Métier, télétravail et entreprise")
+    cible("personnes qui choisissent une spécialité ou changent de métier, et recruteurs / RH qui préparent une offre.",
+          "comparer les métiers de la data, et voir si le télétravail ou la taille de l'entreprise changent vraiment le salaire.")
     fam = f.groupby("famille_metier")["salaire_usd"].agg(median="median", n="count").reset_index()
     fam = fam[(fam["n"] >= MIN_N_GROUP) & (fam["famille_metier"] != "Autre")].sort_values("median")
     remote_share = (f["teletravail"] == "Télétravail").mean() * 100
@@ -344,6 +354,8 @@ def page_metier():
 # ---------------------------------------------------------------- PAGE 4
 def page_geo():
     st.title("🌍 Pays et verdict")
+    cible("personnes qui pensent travailler à l'étranger, et recruteurs / RH qui comparent une offre avec le marché international.",
+          "voir où l'on gagne le plus, et savoir ce qui compte le plus pour le salaire : le métier, l'expérience, le pays ou le télétravail.")
     cty = f.groupby(["pays_entreprise", "iso3"])["salaire_usd"].agg(median="median", n="count").reset_index()
     cty = cty[cty["n"] >= MIN_N_COUNTRY].sort_values("median")
 
