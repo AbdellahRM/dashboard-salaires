@@ -125,7 +125,7 @@ def scope():
 
 def msg(base):
     """Titre-message dynamique : le texte change avec les filtres."""
-    st.markdown(f"##### {(base + ' ' + scope()).strip()}")
+    st.markdown(f"<h5 style='text-align:center'>{(base + ' ' + scope()).strip()}</h5>", unsafe_allow_html=True)
 
 
 def show(fig, height=H):
