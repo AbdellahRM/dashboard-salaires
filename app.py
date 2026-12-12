@@ -9,9 +9,9 @@ px.defaults.template = "plotly_white"
 PROBLEMATIQUE = "Qu'est-ce qui explique le plus les écarts de salaire en data : le métier, l'expérience, le pays ou le télétravail ?"
 EXP_ORDER = ["Junior", "Intermédiaire", "Senior", "Directeur"]
 REMOTE_ORDER = ["Présentiel", "Hybride", "Télétravail"]
-# palette : un seul accent (teal) + gris ardoise, le même que le thème Streamlit (.streamlit/config.toml)
-GREY = "#64748B"
-HI = "#14B8A6"
+# palette identique à la présentation : teal profond + gris ardoise sur fond clair (voir .streamlit/config.toml)
+GREY = "#94A3B8"
+HI = "#0F766E"
 SIZE_ORDER = ["Petite", "Moyenne", "Grande"]
 SIZE_TXT = {"Petite": "petites entreprises", "Moyenne": "entreprises moyennes", "Grande": "grandes entreprises"}
 MIN_N_COUNTRY = 200
