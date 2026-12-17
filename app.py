@@ -1,6 +1,5 @@
 import pandas as pd
 import plotly.express as px
-import pycountry
 import streamlit as st
 
 st.set_page_config(page_title="Emploi et salaires en data", page_icon="📊", layout="wide")
@@ -38,13 +37,9 @@ FR = {"United States": "États-Unis", "United Kingdom": "Royaume-Uni", "Germany"
 # ---------------------------------------------------------------- données
 @st.cache_data
 def load():
-    d = pd.read_csv("salaries_clean.csv")
+    d = pd.read_csv("salaries_clean.csv", encoding="utf-8-sig")
 
-    def iso3(code):
-        c = pycountry.countries.get(alpha_2=code)
-        return c.alpha_3 if c else None
-
-    d["iso3"] = d["pays_iso"].map(iso3)
+    d["entreprise_aux_usa"] = d["pays_entreprise"].eq("United States")  # calculé ici, pas besoin d'une colonne en plus
     d["pays_entreprise"] = d["pays_entreprise"].replace(FR)
     return d
 
@@ -97,7 +92,6 @@ remote_sel = st.sidebar.multiselect("Télétravail", REMOTE_ORDER, default=REMOT
 size_all = ["Petite", "Moyenne", "Grande"]
 size_sel = st.sidebar.multiselect("Taille d'entreprise", size_all, default=size_all)
 country_sel = st.sidebar.multiselect("Pays (vide = tous)", df["pays_entreprise"].value_counts().index.tolist(), default=[])
-hide_outliers = st.sidebar.checkbox("Masquer les salaires extrêmes", value=False)
 
 f = df[
     df["annee"].between(*years)
@@ -108,8 +102,6 @@ f = df[
 ]
 if country_sel:
     f = f[f["pays_entreprise"].isin(country_sel)]
-if hide_outliers:
-    f = f[~f["outlier"]]
 
 
 def scope():
@@ -356,11 +348,11 @@ def page_geo():
     st.title("🌍 Pays et verdict")
     cible("personnes qui pensent travailler à l'étranger, et recruteurs / RH qui comparent une offre avec le marché international.",
           "voir où l'on gagne le plus, et savoir ce qui compte le plus pour le salaire : le métier, l'expérience, le pays ou le télétravail.")
-    cty = f.groupby(["pays_entreprise", "iso3"])["salaire_usd"].agg(median="median", n="count").reset_index()
+    cty = f.groupby("pays_entreprise")["salaire_usd"].agg(median="median", n="count").reset_index()
     cty = cty[cty["n"] >= MIN_N_COUNTRY].sort_values("median")
 
-    us_med = f.loc[f["is_us"], "salaire_usd"].median()
-    non_us = f.loc[~f["is_us"], "salaire_usd"].median()
+    us_med = f.loc[f["entreprise_aux_usa"], "salaire_usd"].median()
+    non_us = f.loc[~f["entreprise_aux_usa"], "salaire_usd"].median()
 
     levers = {"Expérience": "experience", "Métier": "famille_metier", "Pays": "pays_entreprise", "Télétravail": "teletravail"}
     ver = pd.DataFrame({"Facteur": list(levers), "Poids": [eta_squared(f, c) * 100 for c in levers.values()]})
@@ -379,7 +371,7 @@ def page_geo():
             t = cty.iloc[-1]
             msg(f"Salaires les plus élevés : {t['pays_entreprise']} ({k(t['median'])})")
             top10 = cty.tail(10)
-            fig = px.bar(top10, x="median", y="pays_entreprise", orientation="h", hover_data={"n": True, "iso3": False},
+            fig = px.bar(top10, x="median", y="pays_entreprise", orientation="h", hover_data={"n": True},
                          text=top10["median"].map(k), labels={"median": "Salaire typique (USD)", "pays_entreprise": ""})
             hl(fig, top10["median"].tolist())
             fig.update_traces(textposition="outside", cliponaxis=False)
@@ -389,13 +381,13 @@ def page_geo():
             msg("Salaire typique par pays")
             st.info(f"Aucun pays avec au moins {MIN_N_COUNTRY} salaires avec ces filtres.")
     with b:
-        ex = f.groupby(["experience", "is_us"])["salaire_usd"].agg(median="median", n="count").reset_index()
+        ex = f.groupby(["experience", "entreprise_aux_usa"])["salaire_usd"].agg(median="median", n="count").reset_index()
         ex = ex[ex["n"] >= MIN_N_CELL]
-        ok = [e for e in EXP_ORDER if set(ex.loc[ex["experience"] == e, "is_us"]) == {True, False}]
+        ok = [e for e in EXP_ORDER if set(ex.loc[ex["experience"] == e, "entreprise_aux_usa"]) == {True, False}]
         ex = ex[ex["experience"].isin(ok)].copy()
         if ok:
-            ex["groupe"] = ex["is_us"].map({True: "États-Unis", False: "Reste du monde"})
-            piv = ex.pivot(index="experience", columns="is_us", values="median").reindex(ok)
+            ex["groupe"] = ex["entreprise_aux_usa"].map({True: "États-Unis", False: "Reste du monde"})
+            piv = ex.pivot(index="experience", columns="entreprise_aux_usa", values="median").reindex(ok)
             gap = (piv[True] / piv[False] - 1) * 100
             if gap.min() > 0 and len(ok) > 1:
                 msg(f"Les États-Unis paient plus à chaque niveau d'expérience (de +{gap.min():.0f}% à +{gap.max():.0f}%)")
@@ -412,7 +404,7 @@ def page_geo():
             fig.update_yaxes(range=[0, ex["median"].max() * 1.15])
             fig.update_layout(legend=dict(orientation="v", x=0.01, y=0.99, xanchor="left", yanchor="top", bgcolor="rgba(0,0,0,0)"))
             show(fig)
-            st.caption(f"Les États-Unis représentent {f['is_us'].mean() * 100:.0f} % des salaires de la base : le reste du monde est peu représenté.")
+            st.caption(f"Les États-Unis représentent {f['entreprise_aux_usa'].mean() * 100:.0f} % des salaires de la base : le reste du monde est peu représenté.")
         else:
             msg("États-Unis et reste du monde, selon le niveau")
             st.info("Il faut des salaires américains et non américains avec ces filtres pour comparer.")
@@ -431,6 +423,17 @@ def page_geo():
             f"Exemple : si on connaît seulement « {best['Facteur']} », on explique environ **{pc(best['Poids'])}** des différences de salaire.  \n"
             "Plus le pourcentage est grand, plus le facteur compte. Les facteurs se mélangent un peu, donc les pourcentages ne s'additionnent pas.  \n"
             "*(Nom technique : part de variance expliquée, ou eta².)*"
+        )
+        st.markdown("**La formule :**")
+        st.latex(r"\eta^2 \;=\; \frac{\sum_{g} n_g \, (\bar{y}_g - \bar{y})^2}{\sum_{i} (y_i - \bar{y})^2}")
+        st.markdown(
+            "- **y<sub>i</sub>** : le salaire d'une ligne  \n"
+            "- **ȳ** : le salaire moyen de tout le monde  \n"
+            "- **ȳ<sub>g</sub>** : le salaire moyen du groupe *g* (ex : les Data Scientists)  \n"
+            "- **n<sub>g</sub>** : le nombre de salaires dans le groupe *g*  \n\n"
+            "**En haut** : à quel point les groupes sont différents entre eux. **En bas** : à quel point tous les salaires sont différents. "
+            "Le résultat va de 0 % (le facteur n'explique rien) à 100 % (il explique tout).",
+            unsafe_allow_html=True,
         )
 
 

@@ -42,9 +42,6 @@ def main():
     df = pd.read_csv(SRC)
     log = [("Lignes brutes", len(df))]
 
-    # pas d'identifiant : on ne peut pas prouver que les lignes identiques sont des doublons -> on garde tout, on signale
-    df["ligne_identique"] = df.duplicated(keep=False)
-    log.append(("Lignes appartenant à un groupe de lignes identiques", int(df["ligne_identique"].sum())))
     log.append(("Lignes dont la monnaie d'origine n'est pas l'USD", int((df["salary_currency"] != "USD").sum())))
 
     # salary est en monnaie locale (non comparable) -> on garde uniquement salary_in_usd
@@ -57,24 +54,18 @@ def main():
     df["famille_metier"] = df["job_title"].apply(job_family)
     df["pays_entreprise"] = df["company_location"].apply(country_name)
     df["pays_employe"] = df["employee_residence"].apply(country_name)
-    df["pays_iso"] = df["company_location"]
-    df["is_us"] = df["company_location"].eq("US")
-
-    q1, q3 = df["salary_in_usd"].quantile([0.25, 0.75])
-    iqr = q3 - q1
-    df["outlier"] = (df["salary_in_usd"] > q3 + 1.5 * iqr) | (df["salary_in_usd"] < q1 - 1.5 * iqr)
 
     df = df.rename(columns={"work_year": "annee", "job_title": "titre_poste", "salary_in_usd": "salaire_usd"})
     df = df[["annee", "titre_poste", "famille_metier", "experience", "contrat", "teletravail",
-             "taille_entreprise", "pays_entreprise", "pays_employe", "pays_iso", "is_us",
-             "salaire_usd", "outlier", "ligne_identique"]]
+             "taille_entreprise", "pays_entreprise", "pays_employe",
+             "salaire_usd"]]
     log.append(("Lignes finales", len(df)))
 
-    df.to_csv(OUT, index=False)
+    # utf-8-sig : Excel affiche correctement les accents (é, è...)
+    df.to_csv(OUT, index=False, encoding="utf-8-sig")
     for k, v in log:
         print(f"{k}: {v}")
     print("\nFamilles de métier:\n", df["famille_metier"].value_counts().to_string())
-    print("\nOutliers (conservés, signalés):", int(df["outlier"].sum()))
 
 
 if __name__ == "__main__":
